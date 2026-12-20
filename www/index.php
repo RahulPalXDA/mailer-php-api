@@ -25,18 +25,37 @@ function send_email($config, $use_smtp) {
     $mail->isMail(); // send via PHP's default mail()
   }
   $mail->setFrom($config['from_email'], $config['from_name']);
-  $mail->addAddress($config['to_email']);
+  foreach (explode(',', $config['to_email']) as $address) {
+    $address = trim($address);
+    if ($address !== '') {
+      $mail->addAddress($address);
+    }
+  }
   $mail->Subject = $config['subject'];
-  $mail->msgHTML($config['message_html']); //$mail->msgHTML(file_get_contents('contents.html'), __DIR__); //Read an HTML message body from an external file, convert referenced images to embedded,
-  if (isset($config['message_plain'])) {
-    $mail->AltBody = $config['message_plain'];
+  if (!empty($config['message_html'])) {
+    $mail->msgHTML($config['message_html']); //$mail->msgHTML(file_get_contents('contents.html'), __DIR__); //Read an HTML message body from an external file, convert referenced images to embedded,
+    if (!empty($config['message_plain'])) {
+      $mail->AltBody = $config['message_plain'];
+    }
+  } else {
+    $mail->Body = $config['message_plain']; // plain-text only message
   }
   if (isset($_FILES['attachment'])) {
-    $mail->addAttachment($_FILES['attachment']['tmp_name'], $_FILES['attachment']['name'], 'base64', $_FILES['attachment']['type']);
+    $files = $_FILES['attachment'];
+    if (is_array($files['name'])) {
+      foreach ($files['name'] as $i => $name) {
+        if ($files['error'][$i] === UPLOAD_ERR_OK) {
+          $mail->addAttachment($files['tmp_name'][$i], $name, 'base64', $files['type'][$i]);
+        }
+      }
+    } else {
+      $mail->addAttachment($files['tmp_name'], $files['name'], 'base64', $files['type']);
+    }
   }
 
   $success = $mail->send();
   if (!$success) {
+    http_response_code(400);
     echo "Mailer Error: {$mail->ErrorInfo}";
   }
   return $success;
@@ -83,8 +102,8 @@ $mail_config = [];
 $missing_field_names = [];
 
 foreach ($mail_config_keys as $key) {
-  if ($key === 'message_plain' && !isset($_POST[$key])) {
-    continue;
+  if (in_array($key, ['message_html', 'message_plain'], true) && !isset($_POST[$key]) && !isset($ini_config[$key])) {
+    continue; // at least one body field is required, checked below
   }
   if (!isset($_POST[$key]) && !isset($ini_config[$key])) {
     $missing_field_names[] = $key;
@@ -100,4 +119,12 @@ if (sizeof($missing_field_names) > 0) {
   exit;
 }
 
-http_response_code(send_email($mail_config, $use_smtp) ? 200 : 400);
+if (empty($mail_config['message_html']) && empty($mail_config['message_plain'])) {
+  http_response_code(400);
+  echo "Missing field names: 'message_html or message_plain'";
+  exit;
+}
+
+if (send_email($mail_config, $use_smtp)) {
+  http_response_code(200);
+}

@@ -9,6 +9,13 @@ Send emails using an HTTP PHP API using PHPMailer.
 - Make sure `config.ini` is inaccessible through the web, .htaccess does this already for Apache servers.
 - Set `use_smtp = false` in `config.ini` to send through PHP's default `mail()` instead of SMTP (like WordPress's default). The `smtp_*` fields are then not required.
 
+## Request fields
+
+- `to_email` accepts a comma-separated list of recipients.
+- Send `message_plain` without `message_html` for a plain-text email, or both for a multipart (HTML + plain) email. At least one of the two is required.
+- `from_email` / `from_name` override the defaults from `config.ini` when provided.
+- Attachments can be uploaded as `attachment` (single file) or `attachment[]` (multiple files) using `multipart/form-data`.
+
 ## Usage examples
 
 ### PHP

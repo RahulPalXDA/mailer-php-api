@@ -11,6 +11,13 @@ Send emails using an HTTP PHP API using PHPMailer.
 - Set `use_smtp = false` in `config.ini` to send through PHP's default `mail()` instead of SMTP (like WordPress's default). The `smtp_*` fields are then not required.
 - SMTP settings (`smtp_*`) are always read from `config.ini` and cannot be overridden per request.
 
+## WordPress plugin
+
+A companion plugin (`wp-mailer-api`) overrides WordPress's `wp_mail()` and sends all
+WordPress emails through this API over HTTPS — useful when the WordPress server's
+SMTP ports are blocked. Configure the API URL and token under **Settings → Mailer API**,
+and make sure your WordPress server's IP is listed in `allowed_ips`.
+
 ## Request fields
 
 - `to_email` accepts a comma-separated list of recipients.
@@ -29,9 +36,9 @@ $headers = [
 ];
 
 $data = http_build_query([
-    'to_email': 'john.doe@example.com',
-    'subject': 'Test email',
-    'message_html': 'HTML message body',
+    'to_email' => 'john.doe@example.com',
+    'subject' => 'Test email',
+    'message_html' => 'HTML message body',
 ]);
 
 $context = stream_context_create([
@@ -92,3 +99,10 @@ data = res.read()
 
 print(data.decode("utf-8"))
 ```
+
+## License
+
+LGPL-2.1 — see `LICENSE`. You may use, modify and redistribute this code under the
+terms of the LGPL (keep license and copyright notices, and share derivative works
+under the same license). The bundled PHPMailer (7.4.1) is also LGPL-2.1; its license
+and notices are kept in `www/PHPMailer/`.

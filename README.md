@@ -7,6 +7,7 @@ Send emails using an HTTP PHP API using PHPMailer.
 - Just copy the `www` folder to your webserver.
 - Make sure to rename `config.template.ini` to `config.ini` and set the fields.
 - Make sure `config.ini` is inaccessible through the web, .htaccess does this already for Apache servers.
+- Set `use_smtp = false` in `config.ini` to send through PHP's default `mail()` instead of SMTP (like WordPress's default). The `smtp_*` fields are then not required.
 
 ## Usage examples
 

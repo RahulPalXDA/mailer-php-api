@@ -9,17 +9,21 @@ require 'PHPMailer/src/SMTP.php';
 
 require_once('auth.php');
 
-function send_email($config) {
+function send_email($config, $use_smtp) {
   // echo print_r($config, true);
   $mail = new PHPMailer;
-  $mail->isSMTP();
-  $mail->SMTPDebug = 0; // 0 = off (for production use) - 1 = client messages - 2 = client and server messages
-  $mail->Host = $config['smtp_host']; // use $mail->Host = gethostbyname('smtp.gmail.com'); // if your network does not support SMTP over IPv6
-  $mail->Port = $config['smtp_port']; // TLS only
-  $mail->SMTPSecure = 'tls'; // ssl is depracated
-  $mail->SMTPAuth = true;
-  $mail->Username = $config['smtp_user'];
-  $mail->Password = $config['smtp_pass'];
+  if ($use_smtp) {
+    $mail->isSMTP();
+    $mail->SMTPDebug = 0; // 0 = off (for production use) - 1 = client messages - 2 = client and server messages
+    $mail->Host = $config['smtp_host']; // use $mail->Host = gethostbyname('smtp.gmail.com'); // if your network does not support SMTP over IPv6
+    $mail->Port = $config['smtp_port']; // TLS only
+    $mail->SMTPSecure = 'tls'; // ssl is depracated
+    $mail->SMTPAuth = true;
+    $mail->Username = $config['smtp_user'];
+    $mail->Password = $config['smtp_pass'];
+  } else {
+    $mail->isMail(); // send via PHP's default mail()
+  }
   $mail->setFrom($config['from_email'], $config['from_name']);
   $mail->addAddress($config['to_email']);
   $mail->Subject = $config['subject'];
@@ -55,6 +59,8 @@ if ($ini_config['api_token'] !== get_bearer_token()) {
   exit;
 }
 
+$use_smtp = filter_var($ini_config['use_smtp'] ?? true, FILTER_VALIDATE_BOOLEAN);
+
 $mail_config_keys = [
   'to_email',
   'subject',
@@ -62,11 +68,16 @@ $mail_config_keys = [
   'message_plain',
   'from_email',
   'from_name',
-  'smtp_host',
-  'smtp_user',
-  'smtp_pass',
-  'smtp_port',
 ];
+
+if ($use_smtp) {
+  $mail_config_keys = array_merge($mail_config_keys, [
+    'smtp_host',
+    'smtp_user',
+    'smtp_pass',
+    'smtp_port',
+  ]);
+}
 
 $mail_config = [];
 $missing_field_names = [];
@@ -89,4 +100,4 @@ if (sizeof($missing_field_names) > 0) {
   exit;
 }
 
-http_response_code(send_email($mail_config) ? 200 : 400);
+http_response_code(send_email($mail_config, $use_smtp) ? 200 : 400);

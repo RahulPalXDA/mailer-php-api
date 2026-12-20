@@ -31,6 +31,26 @@ function send_email($config, $use_smtp) {
       $mail->addAddress($address);
     }
   }
+  foreach (['cc' => 'addCC', 'bcc' => 'addBCC'] as $type => $method) {
+    if (!empty($config[$type . '_email'])) {
+      foreach (explode(',', $config[$type . '_email']) as $address) {
+        $address = trim($address);
+        if ($address !== '') {
+          $mail->$method($address);
+        }
+      }
+    }
+  }
+  if (!empty($config['reply_to_email'])) {
+    $mail->addReplyTo($config['reply_to_email'], $config['reply_to_name'] ?? '');
+  }
+  if (!empty($config['custom_headers'])) {
+    foreach (preg_split('/\r\n|\r|\n/', $config['custom_headers']) as $header) {
+      if (trim($header) !== '') {
+        $mail->addCustomHeader(trim($header));
+      }
+    }
+  }
   $mail->Subject = $config['subject'];
   if (!empty($config['message_html'])) {
     $mail->msgHTML($config['message_html']); //$mail->msgHTML(file_get_contents('contents.html'), __DIR__); //Read an HTML message body from an external file, convert referenced images to embedded,
@@ -87,6 +107,11 @@ $mail_config_keys = [
   'message_plain',
   'from_email',
   'from_name',
+  'cc_email',
+  'bcc_email',
+  'reply_to_email',
+  'reply_to_name',
+  'custom_headers',
 ];
 
 if ($use_smtp) {
@@ -101,9 +126,11 @@ if ($use_smtp) {
 $mail_config = [];
 $missing_field_names = [];
 
+$optional_keys = ['message_html', 'message_plain', 'cc_email', 'bcc_email', 'reply_to_email', 'reply_to_name', 'custom_headers'];
+
 foreach ($mail_config_keys as $key) {
-  if (in_array($key, ['message_html', 'message_plain'], true) && !isset($_POST[$key]) && !isset($ini_config[$key])) {
-    continue; // at least one body field is required, checked below
+  if (in_array($key, $optional_keys, true) && !isset($_POST[$key]) && !isset($ini_config[$key])) {
+    continue; // optional; at least one body field is required, checked below
   }
   if (!isset($_POST[$key]) && !isset($ini_config[$key])) {
     $missing_field_names[] = $key;

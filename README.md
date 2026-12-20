@@ -15,6 +15,7 @@ Send emails using an HTTP PHP API using PHPMailer.
 - Send `message_plain` without `message_html` for a plain-text email, or both for a multipart (HTML + plain) email. At least one of the two is required.
 - `from_email` / `from_name` override the defaults from `config.ini` when provided.
 - Attachments can be uploaded as `attachment` (single file) or `attachment[]` (multiple files) using `multipart/form-data`.
+- Optional additional fields: `cc_email` / `bcc_email` (comma-separated), `reply_to_email` / `reply_to_name`, and `custom_headers` (one `Name: value` header per line).
 
 ## Usage examples
 

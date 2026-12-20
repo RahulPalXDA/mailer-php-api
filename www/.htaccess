@@ -2,8 +2,16 @@ RewriteEngine On
 RewriteCond %{HTTP:Authorization} ^(.*)
 RewriteRule .* - [e=HTTP_AUTHORIZATION:%1]
 
-Order allow,deny
-Deny from all
-<FilesMatch ^(index\.php)?$>
-  Allow from all
-</FilesMatch>
+<IfModule mod_authz_core.c>
+  Require all denied
+  <Files "index.php">
+    Require all granted
+  </Files>
+</IfModule>
+<IfModule !mod_authz_core.c>
+  Order allow,deny
+  Deny from all
+  <Files "index.php">
+    Allow from all
+  </Files>
+</IfModule>

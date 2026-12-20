@@ -5,9 +5,11 @@ Send emails using an HTTP PHP API using PHPMailer.
 ## Installation
 
 - Just copy the `www` folder to your webserver.
-- Make sure to rename `config.template.ini` to `config.ini` and set the fields.
-- Make sure `config.ini` is inaccessible through the web, .htaccess does this already for Apache servers.
+- Rename `config.template.ini` to `config.ini` and set the fields. Put `config.ini` **next to the `www` folder, outside your web root** — the API reads it from the parent directory of `www/`. Never place it inside the web root.
+- Set `allowed_ips` in `config.ini` to a comma-separated list of IP addresses allowed to use the API (matched against `REMOTE_ADDR`; leave empty to allow all). `X-Forwarded-For` is never trusted — if the API sits behind a reverse proxy, whitelist the proxy's IP or make sure the proxy sets `REMOTE_ADDR` correctly.
+- The bundled `.htaccess` gives extra protection on Apache (allows only `index.php`); it is not needed for the config file anymore since that lives outside the web root.
 - Set `use_smtp = false` in `config.ini` to send through PHP's default `mail()` instead of SMTP (like WordPress's default). The `smtp_*` fields are then not required.
+- SMTP settings (`smtp_*`) are always read from `config.ini` and cannot be overridden per request.
 
 ## Request fields
 

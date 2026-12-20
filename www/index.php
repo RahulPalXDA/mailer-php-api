@@ -76,13 +76,15 @@ function send_email($config, $use_smtp) {
   $success = $mail->send();
   if (!$success) {
     http_response_code(400);
-    echo "Mailer Error: {$mail->ErrorInfo}";
+    error_log('Mailer error: ' . $mail->ErrorInfo); // detailed info stays in the server log
+    echo 'Mailer Error: unable to send email';
   }
   return $success;
 }
 
-$config_filename = 'config.ini';
-$ini_config = parse_ini_file($config_filename, FALSE);
+// Config lives outside the web root (parent directory of www/).
+$config_filename = dirname(__DIR__) . '/config.ini';
+$ini_config = @parse_ini_file($config_filename, FALSE); // suppressed: a warning would leak the server path and prevent the 500 status
 if ($ini_config === FALSE) {
   http_response_code(500);
   exit;
@@ -93,7 +95,16 @@ if (!isset($ini_config['api_token'])) {
   exit;
 }
 
-if ($ini_config['api_token'] !== get_bearer_token()) {
+// IP whitelist: when allowed_ips is set, only those addresses may use the API.
+// Relies on REMOTE_ADDR only; X-Forwarded-For is never trusted (spoofable).
+$allowed_ips = array_filter(array_map('trim', explode(',', $ini_config['allowed_ips'] ?? '')));
+if (count($allowed_ips) > 0 && !in_array($_SERVER['REMOTE_ADDR'] ?? '', $allowed_ips, true)) {
+  http_response_code(403);
+  exit;
+}
+
+$bearer_token = get_bearer_token();
+if (!is_string($bearer_token) || !hash_equals((string) $ini_config['api_token'], $bearer_token)) {
   http_response_code(401);
   exit;
 }
@@ -114,13 +125,11 @@ $mail_config_keys = [
   'custom_headers',
 ];
 
+$config_only_keys = [];
 if ($use_smtp) {
-  $mail_config_keys = array_merge($mail_config_keys, [
-    'smtp_host',
-    'smtp_user',
-    'smtp_pass',
-    'smtp_port',
-  ]);
+  // SMTP connection settings are read from config.ini only, never from the request.
+  $config_only_keys = ['smtp_host', 'smtp_user', 'smtp_pass', 'smtp_port'];
+  $mail_config_keys = array_merge($mail_config_keys, $config_only_keys);
 }
 
 $mail_config = [];
@@ -131,6 +140,14 @@ $optional_keys = ['message_html', 'message_plain', 'cc_email', 'bcc_email', 'rep
 foreach ($mail_config_keys as $key) {
   if (in_array($key, $optional_keys, true) && !isset($_POST[$key]) && !isset($ini_config[$key])) {
     continue; // optional; at least one body field is required, checked below
+  }
+  if (in_array($key, $config_only_keys, true)) {
+    if (!isset($ini_config[$key])) {
+      $missing_field_names[] = $key;
+    } else {
+      $mail_config[$key] = trim($ini_config[$key]);
+    }
+    continue;
   }
   if (!isset($_POST[$key]) && !isset($ini_config[$key])) {
     $missing_field_names[] = $key;

@@ -9,6 +9,7 @@ Send emails using an HTTP PHP API using PHPMailer.
 - Set `allowed_ips` in `config.ini` to a comma-separated list of IP addresses allowed to use the API (matched against `REMOTE_ADDR`; leave empty to allow all). `X-Forwarded-For` is never trusted — if the API sits behind a reverse proxy, whitelist the proxy's IP or make sure the proxy sets `REMOTE_ADDR` correctly.
 - The bundled `.htaccess` gives extra protection on Apache (allows only `index.php`); it is not needed for the config file anymore since that lives outside the web root.
 - Set `use_smtp = false` in `config.ini` to send through PHP's default `mail()` instead of SMTP (like WordPress's default). The `smtp_*` fields are then not required.
+- Set `allow_from_override = false` in `config.ini` to always send using `from_email` / `from_name` from `config.ini` (prevents sender/SPF/DKIM mismatch or same-domain spoofing).
 - SMTP settings (`smtp_*`) are always read from `config.ini` and cannot be overridden per request.
 
 ## WordPress plugin
@@ -20,7 +21,7 @@ and make sure your WordPress server's IP is listed in `allowed_ips`.
 
 ## Request fields
 
-- `to_email` accepts a comma-separated list of recipients.
+- `to_email`, `cc_email`, and `bcc_email` accept comma- or semicolon-separated addresses (including `"Name <email>"` format). Invalid recipient addresses return HTTP `400` before sending instead of being silently skipped.
 - Send `message_plain` without `message_html` for a plain-text email, or both for a multipart (HTML + plain) email. At least one of the two is required.
 - `from_email` / `from_name` override the defaults from `config.ini` when provided.
 - Attachments can be uploaded as `attachment` (single file) or `attachment[]` (multiple files) using `multipart/form-data`.

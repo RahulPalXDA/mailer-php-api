@@ -9,6 +9,60 @@ require 'PHPMailer/src/SMTP.php';
 
 require_once('auth.php');
 
+function clean_address_value($value) {
+  return preg_replace('/^[\s\x{00A0}\x{200B}-\x{200D}\x{FEFF}]+|[\s\x{00A0}\x{200B}-\x{200D}\x{FEFF}]+$/u', '', (string) $value);
+}
+
+// Splits a recipient list on unquoted commas or semicolons.
+function split_address_list($raw) {
+  $parts = [];
+  $current = '';
+  $in_quotes = false;
+  $escaped = false;
+  $len = strlen($raw);
+  for ($i = 0; $i < $len; $i++) {
+    $ch = $raw[$i];
+    if ($escaped) {
+      $current .= $ch;
+      $escaped = false;
+      continue;
+    }
+    if ($ch === '\\' && $in_quotes) {
+      $current .= $ch;
+      $escaped = true;
+      continue;
+    }
+    if ($ch === '"') {
+      $in_quotes = !$in_quotes;
+      $current .= $ch;
+      continue;
+    }
+    if (!$in_quotes && ($ch === ',' || $ch === ';')) {
+      $trimmed = clean_address_value($current);
+      if ($trimmed !== '') {
+        $parts[] = $trimmed;
+      }
+      $current = '';
+      continue;
+    }
+    $current .= $ch;
+  }
+  $trimmed = clean_address_value($current);
+  if ($trimmed !== '') {
+    $parts[] = $trimmed;
+  }
+  return $parts;
+}
+
+// Parses "Name <email>" or a plain address into [email, name].
+function parse_mailbox($value) {
+  $value = clean_address_value($value);
+  if (preg_match('/^(.*)<([^>]+)>$/', $value, $m)) {
+    return [clean_address_value($m[2]), trim(clean_address_value($m[1]), " \t\"'")];
+  }
+  return [$value, ''];
+}
+
 function send_email($config, $use_smtp) {
   // echo print_r($config, true);
   $mail = new PHPMailer;
@@ -24,26 +78,79 @@ function send_email($config, $use_smtp) {
   } else {
     $mail->isMail(); // send via PHP's default mail()
   }
-  $mail->setFrom($config['from_email'], $config['from_name']);
-  foreach (explode(',', $config['to_email']) as $address) {
-    $address = trim($address);
-    if ($address !== '') {
-      $mail->addAddress($address);
-    }
+
+  $invalid_fields = [];
+  $invalid_details = [];
+
+  [$from_email, $from_parsed_name] = parse_mailbox($config['from_email']);
+  $from_name = clean_address_value($config['from_name'] !== '' ? $config['from_name'] : $from_parsed_name);
+  if (!$mail->setFrom($from_email, $from_name)) {
+    $invalid_fields[] = 'from_email';
+    $invalid_details[] = "from_email={$from_email}";
   }
-  foreach (['cc' => 'addCC', 'bcc' => 'addBCC'] as $type => $method) {
-    if (!empty($config[$type . '_email'])) {
-      foreach (explode(',', $config[$type . '_email']) as $address) {
-        $address = trim($address);
-        if ($address !== '') {
-          $mail->$method($address);
+
+  $seen_recipients = [];
+  $to_count = 0;
+  foreach (['to' => 'addAddress', 'cc' => 'addCC', 'bcc' => 'addBCC'] as $type => $method) {
+    $field = $type . '_email';
+    if (empty($config[$field])) {
+      continue;
+    }
+    foreach (split_address_list($config[$field]) as $entry) {
+      [$address, $name] = parse_mailbox($entry);
+      $key = strtolower($address);
+      if (isset($seen_recipients[$key])) {
+        continue; // avoid PHPMailer returning false on duplicate addresses
+      }
+      if (!$mail->$method($address, $name)) {
+        if (!in_array($field, $invalid_fields, true)) {
+          $invalid_fields[] = $field;
         }
+        $invalid_details[] = "{$field}={$entry}";
+        continue;
+      }
+      $seen_recipients[$key] = true;
+      if ($type === 'to') {
+        $to_count++;
       }
     }
   }
-  if (!empty($config['reply_to_email'])) {
-    $mail->addReplyTo($config['reply_to_email'], $config['reply_to_name'] ?? '');
+  if ($to_count === 0 && !in_array('to_email', $invalid_fields, true)) {
+    $invalid_fields[] = 'to_email';
+    $invalid_details[] = 'to_email=(empty)';
   }
+
+  if (!empty($config['reply_to_email'])) {
+    [$reply_email, $reply_parsed_name] = parse_mailbox($config['reply_to_email']);
+    $reply_name = clean_address_value(($config['reply_to_name'] ?? '') !== '' ? $config['reply_to_name'] : $reply_parsed_name);
+    if (!$mail->addReplyTo($reply_email, $reply_name)) {
+      $invalid_fields[] = 'reply_to_email';
+      $invalid_details[] = "reply_to_email={$config['reply_to_email']}";
+    }
+  }
+
+  if (count($invalid_fields) > 0) {
+    http_response_code(400);
+    error_log('Mailer error: invalid email address(es): ' . implode(', ', $invalid_details));
+    echo 'Invalid email address in field: ' . implode(', ', $invalid_fields);
+    return false;
+  }
+
+  $sent_recipients = [];
+  $failed_recipients = [];
+  $mail->action_function = static function ($is_sent, $to, $cc, $bcc, $subject, $body, $from) use (&$sent_recipients, &$failed_recipients) {
+    foreach (array_merge((array) $to, (array) $cc, (array) $bcc) as $recipient) {
+      $addr = is_array($recipient) ? ($recipient[0] ?? '') : (string) $recipient;
+      if ($addr === '') {
+        continue;
+      }
+      if ($is_sent) {
+        $sent_recipients[] = $addr;
+      } else {
+        $failed_recipients[] = $addr;
+      }
+    }
+  };
   if (!empty($config['custom_headers'])) {
     foreach (preg_split('/\r\n|\r|\n/', $config['custom_headers']) as $header) {
       if (trim($header) !== '') {
@@ -76,7 +183,13 @@ function send_email($config, $use_smtp) {
   $success = $mail->send();
   if (!$success) {
     http_response_code(400);
-    error_log('Mailer error: ' . $mail->ErrorInfo); // detailed info stays in the server log
+    $log_msg = 'Mailer error: ' . $mail->ErrorInfo;
+    if (count($sent_recipients) > 0 || count($failed_recipients) > 0) {
+      $log_msg .= ' [accepted: ' . implode(', ', array_unique($sent_recipients))
+        . '; rejected: ' . implode(', ', array_unique($failed_recipients))
+        . '; from: ' . $from_email . ']';
+    }
+    error_log($log_msg); // detailed info stays in the server log
     echo 'Mailer Error: unable to send email';
   }
   return $success;
@@ -110,6 +223,7 @@ if (!is_string($bearer_token) || !hash_equals((string) $ini_config['api_token'],
 }
 
 $use_smtp = filter_var($ini_config['use_smtp'] ?? true, FILTER_VALIDATE_BOOLEAN);
+$allow_from_override = filter_var($ini_config['allow_from_override'] ?? true, FILTER_VALIDATE_BOOLEAN);
 
 $mail_config_keys = [
   'to_email',
@@ -130,6 +244,10 @@ if ($use_smtp) {
   // SMTP connection settings are read from config.ini only, never from the request.
   $config_only_keys = ['smtp_host', 'smtp_user', 'smtp_pass', 'smtp_port'];
   $mail_config_keys = array_merge($mail_config_keys, $config_only_keys);
+}
+if (!$allow_from_override) {
+  // Keep From locked to config.ini to prevent sender/SPF/DKIM mismatch or spoofing.
+  $config_only_keys = array_merge($config_only_keys, ['from_email', 'from_name']);
 }
 
 $mail_config = [];
